@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="0.5.0.18" processorArchitecture="*" name="Memory.Desktop" type="win32"/>
+  <assemblyIdentity version="0.5.0.19" processorArchitecture="*" name="Memory.Desktop" type="win32"/>
   <description>Memory - Local AI Memory</description>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>

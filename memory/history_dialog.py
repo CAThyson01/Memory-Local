@@ -37,7 +37,7 @@ def _is_chinese_ui(language=None):
     return (locale.getlocale()[0] or "").lower().startswith(("zh", "chinese"))
 
 
-def show(language=None):
+def show(language=None, *, parent=None):
     import tkinter as tk
     from tkinter import filedialog, ttk
     try:
@@ -47,7 +47,7 @@ def show(language=None):
     except ImportError:
         enable_hidpi = None
 
-    if enable_hidpi:
+    if enable_hidpi and parent is None:
         hide_console_window()
         enable_hidpi()
     chinese = _is_chinese_ui(language)
@@ -69,9 +69,11 @@ def show(language=None):
     paths = []
     workspace = None
     busy = False
-    root = tk.Tk()
+    root = tk.Toplevel(parent) if parent is not None else tk.Tk()
     root.withdraw()
     root.resizable(False, False)
+    if parent is not None:
+        root.transient(parent)
     if enable_hidpi:
         ui_ctx = apply_style(root, title=ui("Memory · 导入历史对话", "Memory · Import history"), chinese=chinese)
         pad = ui_ctx["px"](22)
@@ -301,4 +303,11 @@ def show(language=None):
         root.deiconify()
         root.lift()
         root.focus_force()
-    root.mainloop()
+    if parent is not None:
+        try:
+            root.grab_set()
+        except tk.TclError:
+            pass
+        parent.wait_window(root)
+    else:
+        root.mainloop()

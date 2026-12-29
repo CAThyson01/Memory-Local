@@ -6,12 +6,18 @@ globalThis.startMemoryRecall = async function (continuous = false) {
   const controller = new AbortController();
   const {signal} = controller;
   let warming = false, timer, expiry, retry, revision = 0, composing = false, writing = false, dismissed = false;
-  let pendingField, inFlight, nextLookup, lastKey, checking = false;
+  let pendingField, inFlight, inFlightDraft = null, inFlightPromise = null, nextLookup, lastKey, checking = false;
+  let instantSend = false, replayingSend = false, lastWarmAt = 0;
   const emptyEditor = field => {
     const text = field.value ?? field.textContent ?? memoryComposer(url, null, null);
     return typeof text === "string" && !text.trim();
   };
-  const status = state => globalThis.memoryRecallStatus?.(state);
+  const status = (state, detail) => globalThis.memoryRecallStatus?.(state, detail);
+  const onInstantChange = (changes, area) => {
+    if (area === "local" && changes.instantSend) instantSend = changes.instantSend.newValue === true;
+  };
+  chrome.storage?.local?.get?.("instantSend").then(s => { instantSend = s?.instantSend === true; }).catch(() => {});
+  chrome.storage?.onChanged?.addListener?.(onInstantChange);
   function cancel() {
     clearTimeout(timer);
     retry = nextLookup = null;
@@ -23,6 +29,7 @@ globalThis.startMemoryRecall = async function (continuous = false) {
   function stop(badge = "OFF") {
     if (signal.aborted) return;
     controller.abort();
+    chrome.storage?.onChanged?.removeListener?.(onInstantChange);
     globalThis.clearMemoryPreview?.();
     cancel();
     if (badge === "ERR") status("error");
@@ -48,12 +55,83 @@ globalThis.startMemoryRecall = async function (continuous = false) {
       if (!e.relatedTarget?.closest?.("button")) cancel();
     });
     function onSend(e) {
+      if (replayingSend) return;
       if (!pendingField || composing || (e.type === "keydown" && e.key !== "Enter") ||
           !globalThis.memorySendGesture?.(e, pendingField)) return;
-      // Never hold or replay a send. A late reply must not stage a preview
-      // for the next message even if it happens to contain the same text.
-      cancel();
-      status("late");
+      // If a preview is already staged, composer.js handles the send synchronously.
+      if (globalThis.clearMemoryPreview) return;
+      if (!instantSend || !continuous || dismissed) {
+        // Never hold or replay a send in preview-only mode. A late reply must not
+        // stage a preview for the next message even if it contains the same text.
+        cancel();
+        status("late");
+        return;
+      }
+      const field = pendingField;
+      const draft = memoryComposer(url, null, null);
+      const sendBtn = globalThis.memorySendButton?.(field);
+      if (!draft || draft.trim().length < 3 || !sendBtn) {
+        cancel();
+        status("late");
+        return;
+      }
+      // Seamless instant-send: wait up to 650ms for local recall, prepend if
+      // ready, then submit through the site's enabled send button.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      clearTimeout(timer);
+      retry = nextLookup = null;
+      pendingField = null;
+      checking = true;
+      const current = ++revision;
+      status("attaching");
+      const lookupPromise = (inFlight && inFlightDraft === draft && inFlightPromise)
+        ? inFlightPromise
+        : send({draft}).catch(() => null);
+      const deadline = new Promise(resolve => setTimeout(() => resolve({status: "timeout"}), 650));
+      void Promise.race([lookupPromise, deadline]).then(async reply => {
+        checking = false;
+        if (signal.aborted || current !== revision || !active() || !field.isConnected) return;
+        let attachedDetail = null;
+        if (!dismissed && document.hasFocus() && memoryComposer(url, null, null) === draft &&
+            reply?.status === "draft" && Number.isInteger(reply.expires) &&
+            Date.now() < reply.expires * 1000 && reply.text.startsWith("[CTX_INJECT ") &&
+            reply.text.endsWith(draft) && !globalThis.memoryAlreadyShown?.(url, reply.text)) {
+          writing = true;
+          globalThis.memoryAttaching = true;
+          let ok = false;
+          try {
+            ok = memoryComposer(url, draft, reply.text);
+          } finally {
+            writing = false;
+            globalThis.memoryAttaching = false;
+          }
+          if (ok) {
+            globalThis.memoryInstallRestoreGuard?.(field, draft, reply.text, e);
+            attachedDetail = reply.text;
+            status("attached", attachedDetail);
+            send({badge: "ADD"}).catch(() => {});
+            // Give ProseMirror / Quill one frame to flush the inserted context
+            // before triggering the site's Send button.
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+        }
+        if (!attachedDetail) {
+          if (reply?.status === "timeout") status("late");
+          else if (reply?.status === "empty") status("empty");
+          else status("idle");
+        }
+        if (signal.aborted || current !== revision || !active() || !field.isConnected) return;
+        const liveBtn = globalThis.memorySendButton?.(field) || sendBtn;
+        if (liveBtn && liveBtn.isConnected && !liveBtn.disabled) {
+          replayingSend = true;
+          try {
+            liveBtn.click();
+          } finally {
+            setTimeout(() => { replayingSend = false; }, 0);
+          }
+        }
+      });
     }
     listen("keydown", onSend);
     listen("click", onSend);
@@ -100,6 +178,7 @@ globalThis.startMemoryRecall = async function (continuous = false) {
       const warm = async () => {
         if (busy || !remaining || !active() || document.hidden || !document.hasFocus()) return;
         warming = busy = true;
+        lastWarmAt = Date.now();
         remaining--;
         const reply = await send({warm:true}).catch(() => null);
         if (!reply?.more || !remaining) {
@@ -117,10 +196,18 @@ globalThis.startMemoryRecall = async function (continuous = false) {
         }, 100);
       };
       listen("focus", warm);
+      listen("focusin", e => {
+        if (!e.target?.matches?.(globalThis.memorySelector) || warming || inFlight || !active()) return;
+        if (Date.now() - lastWarmAt < 20000) return;
+        lastWarmAt = Date.now();
+        void send({warm:true}).catch(() => null);
+      });
       void warm();
     }
     function schedule(e) {
       if (writing || globalThis.memoryRestoring || globalThis.memoryAttaching || !e.isTrusted) return;
+      if (!composing && !e.isComposing && e.target?.matches?.(globalThis.memorySelector) &&
+          globalThis.memoryPreviewCovers?.(memoryComposer(url, null, null))) return;
       cancel();
       if (composing || e.isComposing || e.inputType === "historyUndo" ||
           !e.target.matches(globalThis.memorySelector)) return;
@@ -133,16 +220,19 @@ globalThis.startMemoryRecall = async function (continuous = false) {
       const field = e.target, current = revision;
       const ready = () => active() && !dismissed && current === revision && document.visibilityState === "visible" &&
         document.activeElement === field && field.isConnected && document.hasFocus();
-      // Pasting a complete question and finishing a sentence need very
-      // little settling time. Debounce ordinary typing and IME edits.
+      // Pasting a complete question, committing a CJK IME phrase, and finishing a
+      // sentence need very little settling time. Debounce ordinary typing.
+      const imeComplete = (e.type === "compositionend" || e.inputType === "insertCompositionText") &&
+        typeof e.data === "string" && e.data.trim().length >= 3;
       const complete = e.inputType === "insertFromPaste" || e.inputType === "insertReplacementText" ||
+        imeComplete ||
         (e.data && (/[?？!！。]\s*$/.test(e.data) || (e.inputType === "insertText" && e.data.length >= 8)));
       // A fixed short timeout sends every prefix for slower typists. Allow
       // room for the next key at their recent pace, without retaining text.
       const gap = e.timeStamp - lastKey;
       lastKey = e.timeStamp;
-      const typing = gap > 0 && gap < 1000 ? Math.min(900, Math.max(280, Math.round(gap * 1.6))) : 280;
-      const delay = complete ? 35 : (e.inputType || e.type === "compositionend" ? typing : 650);
+      const typing = gap > 0 && gap < 1000 ? Math.min(900, Math.max(100, Math.round(gap * 1.55))) : 120;
+      const delay = complete ? 20 : (e.inputType || e.type === "compositionend" ? typing : 650);
       pendingField = field;
       timer = setTimeout(async function lookup() {
         await authorization.catch(() => null);
@@ -159,8 +249,11 @@ globalThis.startMemoryRecall = async function (continuous = false) {
           return;
         }
         inFlight = true;
+        inFlightDraft = draft;
+        const req = send({draft});
+        inFlightPromise = req;
         try {
-          const reply = await send({draft});
+          const reply = await req;
           if (current !== revision) return;
           if (!ready() || memoryComposer(url, null, null) !== draft) return cancel();
           if (reply?.status === "empty") {
@@ -198,6 +291,8 @@ globalThis.startMemoryRecall = async function (continuous = false) {
           if (current === revision) stop("ERR");
         } finally {
           writing = inFlight = false;
+          inFlightDraft = null;
+          inFlightPromise = null;
           const next = nextLookup;
           nextLookup = null;
           if (next) void next();

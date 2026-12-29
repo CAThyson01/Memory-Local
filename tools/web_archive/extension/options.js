@@ -212,6 +212,7 @@ function lockState() {
   $("unbindGemini").hidden = !geminiBound;
   $("unbindGemini").disabled = !geminiBound;
   $("syncHistory").disabled = !data;
+  if ($("importHistorySettings")) $("importHistorySettings").disabled = !data;
   $("exportArchive").disabled = !data;
   $("repairClients").disabled = !data || !codingState || codingBusy;
   for (const el of $("codingTools").querySelectorAll("button")) {
@@ -1195,18 +1196,34 @@ function refreshCurrent() {
 $("refresh").onclick = refreshCurrent;
 async function runImportHistory() {
   const control = $("importHistory");
+  const settingsBtn = $("importHistorySettings");
   control.disabled = true;
+  if (settingsBtn) settingsBtn.disabled = true;
   error();
   try {
     await manage("importHistory", {language:locale});
     if (page === "history") await refresh();
+    else {
+      codingState = await manage("codingStatus").catch(() => codingState);
+      renderCodingTools();
+    }
   } catch {
     error(ui("无法打开导入窗口。请更新或重新连接本机程序后重试。", "Could not open the importer. Update or reconnect the local app and try again."), runImportHistory);
   } finally {
     control.disabled = false;
+    if (settingsBtn) settingsBtn.disabled = !data;
   }
 }
 $("importHistory").onclick = runImportHistory;
+if ($("importHistorySettings")) $("importHistorySettings").onclick = runImportHistory;
+if ($("instantSendToggle")) {
+  chrome.storage?.local?.get?.("instantSend").then(s => {
+    $("instantSendToggle").checked = s?.instantSend !== false;
+  }).catch(() => {});
+  $("instantSendToggle").onchange = async () => {
+    await chrome.storage?.local?.set?.({instantSend: $("instantSendToggle").checked}).catch(() => {});
+  };
+}
 if ($("containerFilter")) {
   $("containerFilter").onchange = () => {
     containerFilter = $("containerFilter").value;

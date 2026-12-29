@@ -108,6 +108,10 @@
       <button type="button" id="syncHistory" class="edit" disabled><span data-en="Sync coding">同步历史</span></button>
     </div>
     <div class="action-row">
+      <div class="action-copy"><strong data-en="Import history files (JSON / ZIP)">手动导入历史文件 (JSON / ZIP)</strong><small class="meta" data-en="Pick ChatGPT or Gemini export JSON/ZIP files, or local Codex, Claude Code, Antigravity, and OpenCode transcripts.">手动选择 ChatGPT / Gemini 导出的 JSON 或 ZIP，或 Codex / Claude / Antigravity / OpenCode 本地历史文件。</small></div>
+      <button type="button" id="importHistorySettings" class="edit" disabled><span data-en="Import JSON / ZIP">导入 JSON / ZIP</span></button>
+    </div>
+    <div class="action-row">
       <div class="action-copy"><strong data-en="Export a transfer bundle (ZIP)">导出迁移包 (ZIP)</strong><small class="meta" data-en="This ZIP is not encrypted. It can contain chats, personal memories and attachments. Keep it on trusted devices only.">ZIP 未加密，可能包含对话、个人记忆与附件。请仅保存在本人信任的设备上。</small></div>
       <button type="button" id="exportArchive" class="edit" disabled><span data-en="Export ZIP">导出 ZIP</span></button>
     </div>
@@ -124,8 +128,9 @@
   <h2><span data-en="Original uploads">上传原件</span></h2>
   <label class="actions"><input id="saveOriginals" type="checkbox" disabled aria-describedby="originalNotice"><span data-en="Keep original uploads locally">在本机保存上传原件</span></label>
   <p id="originalNotice"><span data-en="Off by default. During capture, matching images, PDFs, TXT and CSV files from sent messages are saved locally without encryption. They may include location metadata. Limits are 1 MiB per send and 100 MiB total. Turning this off keeps existing files. To remove a copy, revoke its message in Conversations.">默认关闭。开启后，采集时会在本机明文保存能与已发送消息匹配的图片、PDF、TXT 和 CSV 原件，可能包含位置等元数据。每次发送最多 1 MiB，原件总计最多 100 MiB。关闭不会删除已有原件。可在对话记录里撤销关联消息。</span></p>
-  <h2><span data-en="Personal memory preferences">个人记忆设置</span></h2>
+  <h2><span data-en="Personal memory &amp; web recall preferences">个人记忆与网页召回设置</span></h2>
   <div class="setting-box">
+    <label class="setting-row"><input id="instantSendToggle" type="checkbox"><span><strong data-en="Auto-attach memory on immediate send (up to 0.65s)">打完字直接发时自动附带记忆（最多等待 0.65 秒）</strong><small class="meta" data-en="When you finish typing and press Enter right away, waits briefly for local recall before sending. Turn off to require the preview card first.">打完直接按回车或点发送时，自动等待本机召回并附带记忆（超时自动按原样发送）。关闭后仅在预览卡出现后才附带。</small></span></label>
     <label class="setting-row"><input id="autoProfileToggle" type="checkbox" disabled><span><strong data-en="Automatically organize personal preferences">从本人明确表述自动整理个人记忆</strong><small class="meta" data-en="Recognizes clear single-sentence preferences such as “I use Windows 11”. Manual edits always take priority.">自动识别明确单句偏好（如“我常用 Windows 11”），手动编辑后不会被自动覆盖。</small></span></label>
     <label class="setting-row"><input id="shareChatGPTToggle" type="checkbox" disabled><span><strong data-en="Include matching personal memories in ChatGPT">在 ChatGPT 自动带入匹配的个人记忆</strong></span></label>
     <label class="setting-row"><input id="shareGeminiToggle" type="checkbox" disabled><span><strong data-en="Include matching personal memories in Gemini">在 Gemini 自动带入匹配的个人记忆</strong></span></label>

@@ -37,6 +37,93 @@ globalThis.memorySendGesture = function (e, live) {
     location.hostname === "chatgpt.com" && /^(发送|发送消息|Send|Send message|Send prompt)$/i.test(label) &&
       live.closest("form")?.contains(button);
 };
+globalThis.memorySendButton = function (live) {
+  if (!live || !live.isConnected) return null;
+  const usable = btn => btn && btn.isConnected && !btn.disabled &&
+    btn.getAttribute("aria-disabled") !== "true" &&
+    btn.checkVisibility({opacityProperty: true, visibilityProperty: true});
+  const direct = document.querySelectorAll(
+    'button[data-testid="send-button"], button.send-button, button[data-test-id="send-button"]'
+  );
+  for (const btn of direct) if (usable(btn)) return btn;
+  const scope = location.hostname === "gemini.google.com"
+    ? (live.closest("div:has(rich-textarea)") || live.closest("main") || document)
+    : (live.closest("form") || document);
+  const pattern = location.hostname === "gemini.google.com"
+    ? /^(发送|发送提示|发送消息|提交|Send|Send prompt|Send message|Submit)$/i
+    : /^(发送|发送消息|Send|Send message|Send prompt)$/i;
+  for (const btn of scope.querySelectorAll("button[aria-label]")) {
+    if (pattern.test(btn.getAttribute("aria-label") || "") && usable(btn)) return btn;
+  }
+  return null;
+};
+globalThis.memoryDescribePacket = function (combined, zh) {
+  const isZh = typeof zh === "boolean" ? zh : (globalThis.navigator?.language || "").toLowerCase().startsWith("zh");
+  const tr = (cn, en) => isZh ? cn : en;
+  try {
+    const line = combined.split("\n\nCurrent user request:\n")[0].split("\n").pop();
+    const data = JSON.parse(line);
+    const count = Array.isArray(data?.messages) ? data.messages.length : 0;
+    const prof = Array.isArray(data?.profile) ? data.profile.length : 0;
+    const label = globalThis.memorySourceName(data.source, isZh);
+    const ctx = typeof (data.container || data.container_name || data.workspace) === "string"
+      ? (data.container || data.container_name || data.workspace).trim() : "";
+    const ctxNote = ctx ? ` (${ctx.slice(0, 24)})` : "";
+    if (count && label) return tr(`已附带 ${count} 条 · 来自 ${label}${ctxNote}${prof ? " + 偏好" : ""}`, `Attached ${count} from ${label}${ctxNote}${prof ? " + profile" : ""}`);
+    if (count) return tr(`已附带 ${count} 条记忆${prof ? " + 偏好" : ""}`, `Attached ${count} ${count === 1 ? "memory" : "memories"}${prof ? " + profile" : ""}`);
+    if (prof) return tr(`已附带 ${prof} 条个人偏好`, `Attached ${prof} profile ${prof === 1 ? "note" : "notes"}`);
+  } catch {}
+  return tr("已自动附带相关记忆", "Attached related memory");
+};
+globalThis.memoryInstallRestoreGuard = function (live, draft, combined, triggerEvent) {
+  if (!live || !live.isConnected) return;
+  const readValue = editor => {
+    if (editor instanceof HTMLTextAreaElement) return editor.value;
+    const blocks = [...editor.childNodes];
+    if (blocks.every((node, i) => node.nodeName === "P" || node.nodeName === "DIV" ||
+        (i === 0 && node.nodeType === Node.TEXT_NODE)))
+      return blocks.map(p => p.innerHTML === "<br>" ? "" : p.innerText ?? p.textContent).join("\n");
+    return editor.innerText;
+  };
+  const guard = new AbortController();
+  function restore() {
+    if (guard.signal.aborted) return;
+    guard.abort();
+    if (globalThis.memoryRestoreDraft === restore) delete globalThis.memoryRestoreDraft;
+    if (!live.isConnected || readValue(live) !== combined) return;
+    globalThis.memoryRestoring = true;
+    try {
+      if (live instanceof HTMLTextAreaElement) {
+        live.setRangeText("", 0, combined.length - draft.length, "preserve");
+        live.dispatchEvent(new InputEvent("input", {bubbles:true, inputType:"deleteContentBackward"}));
+      } else {
+        const focused = document.activeElement;
+        live.focus({preventScroll:true});
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(live);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        document.execCommand("insertText", false, draft);
+        if (focused !== live) focused?.focus({preventScroll:true});
+      }
+    } finally {
+      globalThis.memoryRestoring = false;
+    }
+  }
+  const gopts = {capture:true, signal:guard.signal};
+  const beforeEdit = ev => {
+    if (ev !== triggerEvent && ev.isTrusted && live.contains(ev.target)) restore();
+  };
+  addEventListener("keydown", beforeEdit, gopts);
+  addEventListener("compositionstart", beforeEdit, gopts);
+  addEventListener("beforeinput", beforeEdit, gopts);
+  addEventListener("pagehide", restore, gopts);
+  addEventListener("visibilitychange", restore, gopts);
+  globalThis.navigation?.addEventListener("currententrychange", restore, gopts);
+  globalThis.memoryRestoreDraft = restore;
+  setTimeout(restore, 350);
+};
 globalThis.memorySourceName = function (source, zh) {
   if (source === "adapter:handoff") return zh ? "项目交接" : "Project handoff";
   const key = /^(?:web:|adapter:coding-chat:)([a-z]+)(?:$|:)/.exec(source)?.[1];
@@ -142,6 +229,9 @@ globalThis.memoryComposer = function (url, expected, combined, expires, versions
     if (!Number.isInteger(expires) || Date.now() >= expires * 1000 ||
         !combined.startsWith("[CTX_INJECT ") || !combined.endsWith("\nCurrent user request:\n" + draft))
       return false;
+    let activeDraft = draft;
+    let activeCombined = combined;
+    const prefix = combined.slice(0, -draft.length);
     globalThis.clearMemoryPreview?.();
     const panel = document.createElement("div");
     panel.setAttribute("data-memory-preview", "");
@@ -205,7 +295,7 @@ globalThis.memoryComposer = function (url, expected, combined, expires, versions
       dismiss.title = tr("仅跳过这次引用，仍会保存对话", "Skip this attachment only. Chat saving stays on.");
       if (priv) priv.textContent = tr("这次私聊（不保存、不引用）", "Private chat (don't save or recall)");
       if (preview.hidden) preview.replaceChildren();
-      else globalThis.memoryRenderAttachment(preview, data, combined, zh);
+      else globalThis.memoryRenderAttachment(preview, data, activeCombined, zh);
     };
     applyLabels();
     const updateLocale = val => {
@@ -245,7 +335,7 @@ globalThis.memoryComposer = function (url, expected, combined, expires, versions
           !dismiss.checkVisibility({opacityProperty:true, visibilityProperty:true})) return false;
       const {x, y, width, height} = dismiss.getBoundingClientRect();
       return document.elementFromPoint(x + width / 2, y + height / 2) === panel &&
-        globalThis.memoryComposer(url, null, null) === draft;
+        globalThis.memoryComposer(url, null, null) === activeDraft;
     }
     const interval = setInterval(() => { if (!current()) clear(); }, 500);
     function clear() {
@@ -257,8 +347,19 @@ globalThis.memoryComposer = function (url, expected, combined, expires, versions
       panel.remove();
       globalThis.memoryRecallStatus?.("idle");
       delete globalThis.clearMemoryPreview;
+      delete globalThis.memoryPreviewCovers;
     }
     globalThis.clearMemoryPreview = clear;
+    globalThis.memoryPreviewCovers = text => {
+      if (controller.signal.aborted || typeof text !== "string") return false;
+      if (text === activeDraft) return true;
+      if (text.startsWith(activeDraft) && /^[ \t?？!！。.,]+$/.test(text.slice(activeDraft.length))) {
+        activeDraft = text;
+        activeCombined = prefix + activeDraft;
+        return true;
+      }
+      return false;
+    };
     if (versions) {
       try {
         monitor = chrome.runtime.connect({name:"memory-preview"});
@@ -272,66 +373,30 @@ globalThis.memoryComposer = function (url, expected, combined, expires, versions
     }
     dismiss.onclick = () => {
       clear();
-      globalThis.memoryDismissDraft?.(url, draft);
+      globalThis.memoryDismissDraft?.(url, activeDraft);
     };
     addEventListener("pagehide", clear, options);
     addEventListener("visibilitychange", clear, options);
-    addEventListener("input", e => { if (e.target.matches?.(selector)) clear(); }, options);
+    addEventListener("input", e => {
+      if (!e.target.matches?.(selector)) return;
+      if (globalThis.memoryPreviewCovers?.(globalThis.memoryComposer(url, null, null))) return;
+      clear();
+    }, options);
     addEventListener("compositionstart", clear, options);
     function attach(e) {
       if (e.type === "keydown" && e.key !== "Enter") return;
       const live = find();
       if (!globalThis.memorySendGesture(e, live)) return;
       const allowed = document.hasFocus() && current();
+      const sendDraft = activeDraft, sendCombined = activeCombined;
       clear();
       if (!allowed) return globalThis.memoryRecallStatus?.("skipped");
       // The site's own trusted send gesture continues. Never click or submit.
       globalThis.memoryAttaching = true;
       try {
-        if (!globalThis.memoryComposer(url, draft, combined)) return globalThis.memoryRecallStatus?.("skipped");
+        if (!globalThis.memoryComposer(url, sendDraft, sendCombined)) return globalThis.memoryRecallStatus?.("skipped");
       } finally { globalThis.memoryAttaching = false; }
-      // If the site cancels or ignores the send, restore the exact original draft
-      // without overwriting any subsequent user edits or re-submitting.
-      const guard = new AbortController();
-      function restore() {
-        if (guard.signal.aborted) return;
-        guard.abort();
-        if (globalThis.memoryRestoreDraft === restore) delete globalThis.memoryRestoreDraft;
-        if (!live.isConnected || value(live) !== combined) return;
-        // Only touch our exact write. A busy sidebar, a tab switch, or a
-        // canceled Enter followed by immediate typing must not strand it.
-        globalThis.memoryRestoring = true;
-        try {
-          if (live instanceof HTMLTextAreaElement) {
-            live.setRangeText("", 0, combined.length - draft.length, "preserve");
-            live.dispatchEvent(new InputEvent("input", {bubbles:true, inputType:"deleteContentBackward"}));
-          } else {
-            const focused = document.activeElement;
-            live.focus({preventScroll:true});
-            const sel = window.getSelection();
-            const range = document.createRange();
-            range.selectNodeContents(live);
-            sel.removeAllRanges();
-            sel.addRange(range);
-            document.execCommand("insertText", false, draft);
-            if (focused !== live) focused?.focus({preventScroll:true});
-          }
-        } finally {
-          globalThis.memoryRestoring = false;
-        }
-      }
-      const gopts = {capture:true, signal:guard.signal};
-      const beforeEdit = ev => {
-        if (ev !== e && ev.isTrusted && live.contains(ev.target)) restore();
-      };
-      addEventListener("keydown", beforeEdit, gopts);
-      addEventListener("compositionstart", beforeEdit, gopts);
-      addEventListener("beforeinput", beforeEdit, gopts);
-      addEventListener("pagehide", restore, gopts);
-      addEventListener("visibilitychange", restore, gopts);
-      globalThis.navigation?.addEventListener("currententrychange", restore, gopts);
-      globalThis.memoryRestoreDraft = restore;
-      setTimeout(restore, 350);
+      globalThis.memoryInstallRestoreGuard(live, sendDraft, sendCombined, e);
     }
     addEventListener("keydown", attach, options);
     addEventListener("click", attach, options);

@@ -87,12 +87,14 @@
     shadow.append(style, box);
     (document.body || document.documentElement)?.append(chip);
     entry = chip;
-    globalThis.memoryRecallStatus = state => {
+    globalThis.memoryRecallStatus = (state, detail) => {
       lastRecallState = state || "idle";
       clearTimeout(statusTimer);
       chip.hidden = state === "preview";
       const label = {
         checking:tr("查找中 · 现在发送不附带", "Searching · Send now without memory"),
+        attaching:tr("正在附带相关记忆…", "Attaching memory…"),
+        attached:(detail && globalThis.memoryDescribePacket?.(detail, zhLocale)) || tr("已自动附带相关记忆", "Memory attached"),
         empty:tr("没有相关记忆", "No related memory"),
         seen:tr("本段已附过 · 不重复", "Already shared in this chat"),
         skipped:tr("本次不附带记忆", "No memory attached"),
@@ -100,8 +102,8 @@
         error:tr("查找不可用 · 不附带记忆", "Recall unavailable · No memory attached")
       }[state];
       status.textContent = label || "Memory";
-      if (label && state !== "checking" && state !== "error")
-        statusTimer = setTimeout(() => { status.textContent = "Memory"; }, 2600);
+      if (label && state !== "checking" && state !== "attaching" && state !== "error")
+        statusTimer = setTimeout(() => { status.textContent = "Memory"; }, state === "attached" ? 3200 : 2600);
       if (!chip.hidden) position();
     };
     globalThis.memoryRecallStatus("idle");

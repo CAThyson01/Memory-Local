@@ -380,6 +380,51 @@ def check_pace_and_privacy(browser):
     print("Slow typing issues one lookup, pause and private mode discard pending replies and queued edits OK")
 
 
+def check_instant_send(browser):
+    # Real ChatGPT/Gemini submit handlers accept sendButton.click() after the
+    # extension prepends memory on an immediate Enter keystroke.
+    with fixture(browser, blank=True) as page:
+        page.evaluate("""() => {
+          chrome.storage.local.set({instantSend: true});
+          const btn = document.querySelector('[data-testid="send-button"]');
+          const field = document.querySelector('textarea');
+          btn.onclick = e => {
+            if (e.defaultPrevented) return;
+            e.preventDefault();
+            log.sent.push(field.value);
+            field.value = '';
+          };
+        }""")
+        page.wait_for_timeout(40)
+        field = page.locator("textarea")
+        # 1) Immediate Enter right after fill (0 ms pause) seamlessly attaches memory!
+        field.fill(QUESTION)
+        field.press("Enter")
+        page.wait_for_function("log.sent.length === 1")
+        assert page.evaluate("log.sent") == [PACKET + QUESTION]
+        assert "已附带" in visible(page, ENTRY)
+        # 2) Trailing punctuation preserves an already-staged preview without a second lookup.
+        base = "When is the reading group"
+        field.fill(base)
+        expect(page.locator(PREVIEW)).to_be_visible()
+        calls_before = page.evaluate("log.calls.length")
+        field.press_sequentially("?")
+        page.wait_for_timeout(200)
+        assert page.evaluate("log.calls.length") == calls_before
+        expect(page.locator(PREVIEW)).to_be_visible()
+        field.press("Enter")
+        page.wait_for_function("log.sent.length === 2")
+        assert page.evaluate("log.sent[1]") == PACKET + base + "?"
+        # 3) Slow host (>650ms) times out cleanly and sends original text untouched.
+        page.evaluate("window.slow = true")
+        field.fill("Slow question")
+        field.press("Enter")
+        page.wait_for_function("log.sent.length === 3", timeout=2500)
+        assert page.evaluate("log.sent[2]") == "Slow question"
+        page.evaluate("window.slow = false; finish && finish()")
+    print("Seamless instant-send on immediate Enter, trailing punctuation preservation, and timeout fallback OK")
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         chrome = playwright.chromium.launch(channel="chrome", headless=True, args=["--disable-background-networking"])
@@ -390,5 +435,6 @@ if __name__ == "__main__":
             check_preview(chrome)
             check_fast_send(chrome)
             check_pace_and_privacy(chrome)
+            check_instant_send(chrome)
         finally:
             chrome.close()

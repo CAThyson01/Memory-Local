@@ -131,7 +131,7 @@ function draftRecall(request, sender) {
         clearTimeout(deadline);
         port.onMessage.removeListener(finish);
         port.onDisconnect.removeListener(fail);
-        if (recallPort === port) idleTimer = setTimeout(releaseRecall, 90000);
+        if (recallPort === port) idleTimer = setTimeout(releaseRecall, 300000);
         if (epoch !== generation) return resolve({status:"stopped"});
         if (!needProof || reply?.status !== "draft") return resolve(reply);
         proofValid().then(ok => resolve(ok && epoch === generation ? reply : {status:"stopped"}),
@@ -171,7 +171,7 @@ async function attach(tab) {
   }
 }
 async function restore() {
-  const state = await chrome.storage.local.get("continuous");
+  const state = await chrome.storage.local.get(["continuous", "instantSend"]);
   if (state.continuous === false) return;
   const url = [];
   for (const site of chrome.runtime.getManifest().optional_host_permissions) {
@@ -185,7 +185,9 @@ async function restore() {
     const binding = await chrome.runtime.sendNativeMessage("org.memory.archive", {op:"binding"}).catch(() => null);
     if (binding?.status !== "binding" ||
         (await chrome.storage.local.get("continuous")).continuous !== undefined) return;
-    await chrome.storage.local.set({continuous: true});
+    await chrome.storage.local.set({continuous: true, ...(state.instantSend === undefined ? {instantSend: true} : {})});
+  } else if (state.continuous === true && state.instantSend === undefined) {
+    await chrome.storage.local.set({instantSend: true});
   }
   for (const tab of await chrome.tabs.query({url})) void attach(tab);
 }

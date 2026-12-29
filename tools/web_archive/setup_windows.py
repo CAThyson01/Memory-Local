@@ -2469,6 +2469,15 @@ def _dashboard_window(target, *, lang_pref, chinese, _capture_screenshot=None, i
         ui("检查 / 更新 ▾", "Update ▾"),
         open_update_menu, ui_ctx,
     )
+    def do_import_history_files():
+        from memory.history_dialog import show as show_history_importer
+        try:
+            show_history_importer("zh-CN" if chinese else "en", parent=win)
+            refresh_stats()
+            status_var.set(ui("已完成历史文件导入检查。", "Finished history file import."))
+        except Exception as exc:
+            messagebox.showerror(ui("打开失败", "Failed"), str(exc), parent=win)
+
     btn_sync_local = make_action_row(
         act_body,
         ui("同步本机编程历史", "Sync Local Coding History"),
@@ -2476,6 +2485,14 @@ def _dashboard_window(target, *, lang_pref, chinese, _capture_screenshot=None, i
            "Sync only tools and projects with permission to save. Skip chats from periods when saving was off."),
         ui("立即同步", "Sync Now"),
         do_sync_local, ui_ctx,
+    )
+    make_action_row(
+        act_body,
+        ui("手动导入历史文件 (JSON / ZIP)", "Import History Files (JSON / ZIP)"),
+        ui("手动选择 ChatGPT / Gemini 导出的 JSON 或 ZIP，或 Codex / Claude / Antigravity / OpenCode 本地历史文件。",
+           "Manually pick ChatGPT/Gemini export JSON/ZIP files or local Codex, Claude Code, Antigravity, and OpenCode transcripts."),
+        ui("导入 JSON / ZIP", "Import JSON / ZIP"),
+        do_import_history_files, ui_ctx,
     )
     btn_repair = make_action_row(
         act_body,

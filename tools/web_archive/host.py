@@ -7,8 +7,10 @@ import os
 from contextlib import closing
 from pathlib import Path
 import re
+import sqlite3
 import struct
 import sys
+import threading
 import time
 
 if __name__ == "__main__":
@@ -179,6 +181,48 @@ def _atomic_replace(src, dst):
     Path(src).replace(dst)
 
 
+_SYNC_LOCK = threading.Lock()
+_SYNC_ACTIVE = False
+_WEB_RECENCY_INTENT = re.compile(
+    r"(?:(?:我|我们|咱们)?(?:最新|最近|刚才|刚刚|上一次|上次)(?:在\s*[a-z0-9\u4e00-\u9fff _-]{1,18}\s*)?"
+    r"(?:提|问|发|聊|说|做|讨论|处理)(?:过|出)?的?"
+    r"(?:问题|内容|对话|聊天|事|工作|任务|进度|进展|是什么|是啥)"
+    r"|(?:最新|最近|刚才|刚刚)(?:在\s*[a-z0-9\u4e00-\u9fff _-]{1,18}\s*)?(?:聊了|说了|做了|问了|提了|改了)(?:什么|啥)"
+    r"|^(?:请|帮我)?(?:看看|查一下|查看|告诉我)?(?:我|我们|咱们)?(?:最新|最近|刚才|刚刚)的?"
+    r"(?:问题|进展|进度|对话|聊天记录|记录|记忆)(?:是什么|是啥)?[?？!！。\s]*$"
+    r"|(?:我们|咱们)(?:刚才|刚刚|最近|上次)聊到哪"
+    r"|\b(?:what(?:'s| is| was)|show|tell me)\s+(?:my\s+|our\s+)?(?:latest|most recent|last)\s+"
+    r"(?:question|prompt|message|chat|conversation|topic|progress|update)\b"
+    r"|\bwhat\s+did\s+(?:we|i)\s+(?:just|recently|last)\s+(?:ask|talk about|discuss|work on|chat about)\b"
+    r"|\b(?:my|our)\s+(?:latest|most recent|last)\s+(?:question|prompt|chat|conversation|progress)\b)",
+    re.I,
+)
+_WEB_CHECK_MEMORY_INTENT = re.compile(
+    r"(?:^(?:请|帮我)?(?:检查|测试|核对|查看|看看)(?:一下)?(?:我的)?(?:本地|本机|跨平台)?(?:记忆|memory|记忆库|记忆状态|跨平台记忆)[?？!！。\s]*$"
+    r"|(?:你能|你可以|能不能|有没有)(?:看到|读取|访问|收到)(?:我的)?(?:本地|本机|跨平台|最新|全部)?(?:记忆|聊天记录|对话记录)"
+    r"|^(?:please\s+)?(?:check|test|verify|inspect|show)\s+(?:my\s+)?(?:local\s+)?memor(?:y|ies)(?:\s+status)?[.!?]*$"
+    r"|\bcan\s+you\s+(?:see|read|access)\s+my\s+(?:local\s+)?memor(?:y|ies)\b)",
+    re.I,
+)
+
+
+def _web_recency_intent(prompt, provider):
+    """Return (kind, target_platform) for web recency/handoff/check-memory prompts."""
+    if not isinstance(prompt, str) or not prompt.strip() or is_memory_opt_out(prompt):
+        return None, None
+    from memory.coding_hooks import _requested_handoff_platform, is_handoff_prompt
+    target = _requested_handoff_platform(prompt, client=provider)
+    if target == provider:
+        target = None
+    if _WEB_CHECK_MEMORY_INTENT.search(prompt.strip()):
+        return "check", target
+    if is_handoff_prompt(prompt):
+        return "handoff", target
+    if _WEB_RECENCY_INTENT.search(prompt.strip()):
+        return "recent", target
+    return None, None
+
+
 class Permit:
     def __init__(self, path, origin):
         if not path.is_absolute() or path.is_symlink() or not _same_path(path.resolve(strict=True), path):
@@ -288,6 +332,242 @@ class Permit:
         return site not in self.require_binding or bool(
             self.gemini_digest if site == "gemini" else self.chatgpt_digest)
 
+    def _has_web_messages(self, site):
+        if not self._can_read_site(site):
+            return False
+        from memory.mcp import ExistingArchive
+        source = self.web_source(site)
+        try:
+            with closing(ExistingArchive(self.database)._connect()) as db:
+                row = db.execute(
+                    """SELECT 1 FROM messages m JOIN conversations c ON c.cid=m.cid
+                       WHERE c.project=? AND c.source=? AND m.active=1 AND m.injected=0 LIMIT 1""",
+                    (self.project, source),
+                ).fetchone()
+                return row is not None
+        except (OSError, ValueError, sqlite3.Error):
+            return False
+
+    def _sync_coding_if_due(self, provider, *, blocking=False, budget_seconds=0.35, min_interval=8.0):
+        global _SYNC_ACTIVE
+        if not self.continuous or self.sharing_scope(provider) == "private":
+            return
+        from memory.discovery import auto_sync_enabled, sync_fresh_history
+        if not auto_sync_enabled():
+            return
+        if blocking:
+            try:
+                sync_fresh_history(budget_seconds=budget_seconds, min_interval=min_interval)
+            except Exception:
+                pass
+            return
+        with _SYNC_LOCK:
+            if _SYNC_ACTIVE:
+                return
+            _SYNC_ACTIVE = True
+
+        def _bg():
+            global _SYNC_ACTIVE
+            try:
+                sync_fresh_history(budget_seconds=budget_seconds, min_interval=min_interval)
+            except Exception:
+                pass
+            finally:
+                with _SYNC_LOCK:
+                    _SYNC_ACTIVE = False
+
+        threading.Thread(target=_bg, daemon=True, name="memory-web-sync").start()
+
+    def _profile_entries_for_web(self, provider, prompt, *, include_any=False):
+        if provider not in self.profile_to:
+            return []
+        from memory.mcp import ExistingArchive
+        from memory.shared import SharedMemory
+        try:
+            archive = ExistingArchive(self.database)
+            with closing(archive._connect()) as db:
+                if include_any:
+                    now = int(time.time())
+                    rows = db.execute(
+                        """SELECT name,value,updated_at,triggers FROM profile_entries
+                           WHERE project=? AND (expires_at IS NULL OR expires_at>?)
+                           ORDER BY CASE WHEN triggers='[]' OR triggers='' THEN 0 ELSE 1 END,
+                                    updated_at DESC LIMIT 3""",
+                        (self.project, now),
+                    ).fetchall()
+                    return [dict(name=r["name"], value=r["value"], updated_at=r["updated_at"]) for r in rows]
+                reader = SharedMemory(archive, self.project, "web-" + provider,
+                                      read_sources=["profile:" + self.project])
+                box = {}
+                reader._add_profile(db, prompt.strip().casefold(), box)
+                return box.get("profile") or []
+        except (OSError, ValueError, sqlite3.Error):
+            return []
+
+    def _recall_recent(self, provider, prompt, *, kind="recent", target_platform=None):
+        """Return (packet_text, coding_meta) for the newest authorized cross-tool chat."""
+        from memory.archive import _has_meta_schema, _public
+        from memory.coding_hooks import safe
+        from memory.mcp import ExistingArchive
+        from memory.shared import SharedMemory, correction_parts, local_correction
+        from tools.prompt_recall.common import _NOTICE, _PROFILE_NOTICE, _context, _estimate, _pack
+
+        other = "gemini" if provider == "chatgpt" else "chatgpt"
+        scope = self.sharing_scope(provider)
+        allow_coding = (scope != "private"
+                        and target_platform in (None, "antigravity", "codex", "claude", "opencode"))
+        allow_web = (self._has_web_messages(other) and target_platform in (None, other))
+        if allow_coding:
+            self._sync_coding_if_due(provider, blocking=True, budget_seconds=0.35, min_interval=6.0)
+
+        stores = []
+        if allow_coding:
+            for root in exchange.projects(scope):
+                allowed = exchange.allowed_clients(root)
+                srcs = [exchange.chat_source(c) for c in sorted(allowed)
+                        if target_platform is None or c == target_platform]
+                if allowed:
+                    srcs.append(exchange.CHAT)
+                if srcs:
+                    stores.append((root.name, root / "personal.db", "coding", srcs, allowed,
+                                   exchange.workspace_label(root)))
+        if allow_web:
+            stores.append(("web", self.database, self.project, [self.web_source(other)], None, None))
+
+        candidates = []
+        for store_id, db_path, project, srcs, allowed_legacy, ws_name in stores:
+            slots = ",".join("?" for _ in srcs)
+            try:
+                archive = ExistingArchive(db_path)
+                with closing(archive._connect()) as db:
+                    rows = db.execute(
+                        f"""SELECT c.cid, c.external_id, c.source, c.title,
+                                   max(CASE WHEN m.ts>=0 THEN m.ts END) AS msg_ts,
+                                   max(m.rowid) AS max_rowid,
+                                   max(m.batch) AS max_batch
+                            FROM messages m JOIN conversations c ON c.cid=m.cid
+                            WHERE c.project=? AND c.source IN ({slots})
+                              AND m.active=1 AND m.injected=0 AND m.pos>=0
+                              AND m.role IN ('user','assistant')
+                            GROUP BY c.cid
+                            ORDER BY coalesce(msg_ts, -1) DESC, max_rowid DESC
+                            LIMIT 4""",
+                        (project, *srcs),
+                    ).fetchall()
+                    for row in rows:
+                        fname = ""
+                        if row["source"] == exchange.CHAT:
+                            imp = db.execute("SELECT filename FROM imports WHERE id=?",
+                                             (row["max_batch"],)).fetchone()
+                            fname = imp["filename"] if imp else ""
+                            if (allowed_legacy is None
+                                    or exchange.source_client(exchange.CHAT, fname, row["title"]) not in allowed_legacy):
+                                continue
+                        plat = exchange.source_platform(row["source"], fname, row["title"])
+                        if target_platform and plat != target_platform:
+                            continue
+                        imp_row = db.execute("SELECT imported_at FROM imports WHERE id=?",
+                                             (row["max_batch"],)).fetchone()
+                        imp_ts = imp_row["imported_at"] if imp_row else ""
+                        sort_key = (row["msg_ts"] if row["msg_ts"] is not None else -1, imp_ts, row["max_rowid"])
+                        candidates.append((sort_key, store_id, db_path, project, srcs, ws_name, dict(row), plat))
+            except (OSError, ValueError, sqlite3.Error):
+                continue
+
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        profile_entries = self._profile_entries_for_web(provider, prompt, include_any=(kind == "check"))
+
+        for _, store_id, db_path, project, srcs, ws_name, conv, plat in candidates:
+            try:
+                archive = ExistingArchive(db_path)
+                reader = SharedMemory(archive, project, "web-" + provider, read_sources=srcs)
+                with closing(archive._connect()) as db:
+                    tail_rows = db.execute(
+                        """SELECT m.id, m.body AS text, m.role, m.ts, m.node, m.parent, m.revision,
+                                  m.pos<0 AS local_note, c.external_id AS conversation_id, c.title,
+                                  c.source, c.project
+                           FROM messages m JOIN conversations c ON c.cid=m.cid
+                           WHERE m.cid=? AND m.active=1 AND m.injected=0 AND m.pos>=0
+                             AND m.role IN ('user','assistant')
+                           ORDER BY m.pos DESC LIMIT 6""",
+                        (conv["cid"],),
+                    ).fetchall()
+                    if not tail_rows:
+                        continue
+                    anchor = _public(tail_rows[0])
+                    pair = reader.dialogue_window(anchor, radius=1)
+                    if anchor["role"] == "user":
+                        pair = [m for m in pair if m["id"] == anchor["id"]]
+                    note = local_correction(db, reader, anchor, pair)
+                    chosen_msgs = None
+                    coverage = "most recent authorized conversation"
+                    if note and safe(note["text"]) and len(note["text"]) <= 450:
+                        chosen_msgs = [note]
+                        coverage = "most recent authorized conversation (local correction)"
+                    else:
+                        last_user = next((m for m in pair if m["role"] == "user"), None)
+                        if last_user and correction_parts(last_user["text"]):
+                            if not safe(last_user["text"]) or len(last_user["text"]) > 450:
+                                continue
+                            chosen_msgs = [last_user]
+                            coverage = "most recent authorized conversation (later user correction)"
+                        else:
+                            chosen_msgs = [m for m in pair if m["role"] in ("user", "assistant")]
+                            if not chosen_msgs or not all(safe(m["text"]) for m in chosen_msgs):
+                                continue
+                    meta = archive.get_conversation_meta(conv["cid"], connection=db) if _has_meta_schema(db) else None
+                first_user = next((m["text"] for m in chosen_msgs if m["role"] == "user"), "")
+                title = exchange.readable_title(conv["title"], first_user, plat)
+                base = dict(coverage=coverage, source=conv["source"], conversation_id=conv["external_id"])
+                if title and safe(title) and title != conv["external_id"]:
+                    base["title"] = title if len(title) <= 60 else title[:59] + "…"
+                c_name = (meta.get("container_name") if meta else None) or ws_name or ""
+                if isinstance(c_name, str) and c_name.strip() and safe(c_name.strip()):
+                    base["container"] = c_name.strip()[:60]
+                if meta and meta.get("branch") and safe(meta["branch"]):
+                    base["branch"] = meta["branch"][:40]
+                if meta and meta.get("model") and safe(meta["model"]):
+                    base["model"] = meta["model"][:40]
+                data = None
+                for size in (400, 260, 180, 110, 72):
+                    msgs_out = []
+                    for m in chosen_msgs:
+                        full_text = m["text"]
+                        snippet = full_text[:size]
+                        item = dict(
+                            id=m["id"], role=m["role"], revision=m["revision"],
+                            timestamp=m["timestamp"], text=snippet,
+                            offset=0, length=len(full_text), truncated=len(snippet) < len(full_text),
+                        )
+                        if m.get("local_note"):
+                            item["local_note"] = True
+                        msgs_out.append(item)
+                    cand = dict(base, messages=msgs_out)
+                    if profile_entries:
+                        cand_p = dict(cand, profile=profile_entries)
+                        if len(_pack(cand_p)) <= 3500 and _estimate(_NOTICE + _PROFILE_NOTICE + _pack(cand_p)) <= 800:
+                            data = cand_p
+                            break
+                    if len(_pack(cand)) <= 3500 and _estimate(_NOTICE + _pack(cand)) <= 800:
+                        data = cand
+                        break
+                if not data:
+                    continue
+                packet = _context(data)
+                if not packet:
+                    continue
+                coding_meta = [store_id, conv["source"]] if store_id != "web" else None
+                return packet + "\n\nCurrent user request:\n" + prompt, coding_meta
+            except (OSError, ValueError, sqlite3.Error):
+                continue
+
+        if profile_entries and target_platform is None:
+            data = dict(messages=[], profile=profile_entries)
+            packet = _context(data)
+            if packet:
+                return packet + "\n\nCurrent user request:\n" + prompt, None
+        return None, None
+
     def web_source(self, provider):
         source = "web:" + provider + ":" + self.account
         if provider == "gemini" and self.gemini_digest:
@@ -389,6 +669,7 @@ class Permit:
         other = "gemini" if provider == "chatgpt" else "chatgpt"
         if not self._can_read_site(other):
             raise ValueError("Source disconnected")
+        self._sync_coding_if_due(provider, blocking=False, budget_seconds=0.35, min_interval=10.0)
         source = self.web_source(other)
         root = Path(self.policy["models"])
         index = _web_index(root, self.database, self.project, source)
@@ -420,19 +701,37 @@ class Permit:
             return {"status": "empty"}
         from tools.prompt_recall.common import compose
         other = "gemini" if provider == "chatgpt" else "chatgpt"
-        sources = [self.web_source(other)] if self._can_read_site(other) else []
+        from memory.shared import _CONVERSATION_PREFIX, _best_excerpt, _ID_TOKEN, _lexical_terms, _term_pattern
+        explicit_ref = "@[" in prompt or re.search(_CONVERSATION_PREFIX, prompt) is not None
+        has_web_msgs = self._has_web_messages(other)
+        sources = [self.web_source(other)] if (self._can_read_site(other) and (has_web_msgs or explicit_ref)) else []
         if provider in self.profile_to:
             sources.append("profile:" + self.project)
-        has_models = "models" in self.policy and self._can_read_site(other)
-        from memory.shared import _CONVERSATION_PREFIX, _best_excerpt, _ID_TOKEN, _lexical_terms, _term_pattern
+        has_models = "models" in self.policy and has_web_msgs
         allow_coding = (self.continuous and not prompt.lstrip().startswith(("/", "@"))
-                        and "@[" not in prompt and not re.search(_CONVERSATION_PREFIX, prompt))
+                        and not explicit_ref)
         coding = None
+        text = prompt
+        recency_kind, recency_target = (
+            _web_recency_intent(prompt, provider)
+            if (self.continuous and not prompt.lstrip().startswith(("/", "@"))
+                and "@[" not in prompt and not re.search(_CONVERSATION_PREFIX, prompt))
+            else (None, None)
+        )
+        if recency_kind is not None:
+            recent_text, recent_coding = self._recall_recent(
+                provider, prompt, kind=recency_kind, target_platform=recency_target)
+            if recent_text:
+                text = recent_text
+                coding = recent_coding
+            elif recency_target is not None or recency_kind == "check":
+                return {"status": "empty"}
         # Fast path: when a coding workspace already has a strong lexical match
         # that clearly beats any lexical web hit, avoid paying a multi-second
         # ONNX cold-start just to discard the weaker web result.
-        fast_coding_hits = exchange.matches(prompt, self.sharing_scope(provider)) if allow_coding else []
-        if has_models and fast_coding_hits and fast_coding_hits[0][1].get("score", 0) >= 5:
+        fast_coding_hits = (exchange.matches(prompt, self.sharing_scope(provider))
+                            if (allow_coding and text == prompt) else [])
+        if text == prompt and has_models and fast_coding_hits and fast_coding_hits[0][1].get("score", 0) >= 5:
             lex_text = compose(prompt, home=self.database.parent, project=self.project, sources=sources,
                                binding="web-" + provider, follow_up=True, semantic=None) if sources else prompt
             lex_payload = (json.loads(lex_text.split("\n\nCurrent user request:\n", 1)[0].rsplit("\n", 1)[1])
@@ -453,11 +752,11 @@ class Permit:
                 index = _web_index(Path(self.policy["models"]), self.database, self.project, sources[0])
                 text = compose(prompt, home=self.database.parent, project=self.project, sources=sources,
                                binding="web-" + provider, follow_up=True, semantic=index) if sources else prompt
-        else:
+        elif text == prompt:
             index = _web_index(Path(self.policy["models"]), self.database, self.project, sources[0]) if has_models else None
             text = compose(prompt, home=self.database.parent, project=self.project, sources=sources,
                            binding="web-" + provider, follow_up=True, semantic=index) if sources else prompt
-        if allow_coding:
+        if allow_coding and fast_coding_hits:
             wanted = exchange.identifiers(prompt)
             web_payload = None
             if text != prompt:
@@ -509,6 +808,8 @@ class Permit:
                     text = packet + "\n\nCurrent user request:\n" + prompt
                     coding = [reader.archive.path.parent.name, hit["source"]]
                     break
+        if allow_coding and recency_kind is None:
+            self._sync_coding_if_due(provider, blocking=False, budget_seconds=0.35, min_interval=15.0)
         self.check()
         if text == prompt:
             return {"status": "empty"}

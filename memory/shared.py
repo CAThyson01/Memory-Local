@@ -219,6 +219,13 @@ def _term_pattern(term):
 
 def _best_excerpt(body, terms, latin, minimum, classifiers):
     """Score only text that can actually be shown together in one excerpt."""
+    max_possible = sum(weight for _, weight in terms)
+    if max_possible < minimum:
+        return 0, 0
+    if len(body) > 800:
+        norm_all = _normalize(body)
+        if sum(weight for term, weight in terms if term in norm_all) < minimum:
+            return 0, 0
     best = (0, 0)
     for start in range(0, len(body), 200):
         piece = body[start:start+400]
@@ -247,6 +254,8 @@ def _best_excerpt(body, terms, latin, minimum, classifiers):
             offset = _original_position(piece, text, first)
             # Shifting right preserves every term already counted.
             best = score, start + max(0, offset - 100)
+            if best[0] >= max_possible:
+                break
         if start + 400 >= len(body):
             break
     return best
@@ -595,11 +604,15 @@ class SharedMemory:
                     classifiers[term] = set(re.findall(
                         f"(?=([一-鿿]{term}|{term}[一-鿿]))", prompt))
         hits = {}
+        max_score = sum(w for _, w in weighted)
         select = _SELECT_META if _has_meta_schema(db) else _SELECT
         for row in db.execute(select + " WHERE " + " AND ".join(where) + " ORDER BY m.ts DESC,m.rowid DESC", args):
-            score, start = _best_excerpt(row["text"], weighted, words, minimum, classifiers)
             key = (row["source"], row["conversation_id"])
-            if score <= hits.get(key, {}).get("score", 0):
+            existing = hits.get(key, {}).get("score", 0)
+            if existing >= max_score:
+                continue
+            score, start = _best_excerpt(row["text"], weighted, words, max(minimum, existing + 1), classifiers)
+            if score <= existing:
                 continue
             snippet = _public(row)
             snippet.update(text=row["text"][start:start+400], score=score,
