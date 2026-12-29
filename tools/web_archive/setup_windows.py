@@ -1244,15 +1244,81 @@ def _select_release_asset(assets, *, use_onnx=False):
     return None
 
 
+def _check_latest_via_web(*, use_onnx=False, open_fn=None, user_agent="Memory-Desktop"):
+    """Fallback using GitHub's non-API /releases/latest redirect (no 60/hr API rate limit)."""
+    import urllib.error
+    import urllib.request
+    from memory import __version__
+
+    open_fn = open_fn or urllib.request.urlopen
+    latest_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
+    final_url = ""
+    for method in ("HEAD", "GET"):
+        req = urllib.request.Request(latest_url, headers={"User-Agent": user_agent}, method=method)
+        try:
+            with open_fn(req, timeout=10) as resp:
+                final_url = resp.geturl() or ""
+                if method == "GET":
+                    resp.read(1024)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 405 and method == "HEAD":
+                continue
+            raise
+    m = re.fullmatch(
+        r"https://github\.com/" + re.escape(GITHUB_REPO) + r"/releases/tag/([^/?#]+)",
+        final_url.strip(),
+    )
+    if not m or not _VERSION_RE.fullmatch(m.group(1)):
+        raise ValueError(_msg("GitHub 暂无可用的发布版本。可稍后再试，或选择可信的本地安装包。",
+                              "No GitHub releases are available yet. Try again later or choose a trusted local installer."))
+    tag = m.group(1)
+    latest = tag.lstrip("vV")
+    names = (
+        [f"Memory-Update-{latest}-ONNX.exe", f"Memory-Setup-{latest}-Local-ONNX.exe"]
+        if use_onnx else
+        [f"Memory-Setup-{latest}-Lite.exe", f"Memory-Update-{latest}-ONNX.exe"]
+    )
+    prefix = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/"
+    asset = None
+    for name in names:
+        url = prefix + name
+        sha_url = url + ".sha256"
+        try:
+            sha_req = urllib.request.Request(sha_url, headers={"User-Agent": user_agent}, method="HEAD")
+            with open_fn(sha_req, timeout=10):
+                pass
+            exe_req = urllib.request.Request(url, headers={"User-Agent": user_agent}, method="HEAD")
+            with open_fn(exe_req, timeout=10) as resp:
+                try:
+                    size = int(resp.headers.get("Content-Length") or 0)
+                except (AttributeError, TypeError, ValueError):
+                    size = 0
+            asset = dict(name=name, url=url, size=size, sha256_url=sha_url)
+            break
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError):
+            continue
+    return dict(
+        current=__version__,
+        latest=latest,
+        tag=tag,
+        has_update=is_newer_version(latest, __version__),
+        html_url=f"https://github.com/{GITHUB_REPO}/releases/tag/{tag}",
+        notes="",
+        asset=asset,
+    )
+
+
 def check_latest_release(*, use_onnx=False, opener=None):
     """Explicitly check GitHub Releases for a newer Memory version (never called in background)."""
     import urllib.error
     import urllib.request
     from memory import __version__
 
+    user_agent = f"Memory-Desktop/{__version__}"
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": f"Memory-Desktop/{__version__}",
+        "User-Agent": user_agent,
     }
     open_fn = opener or urllib.request.urlopen
 
@@ -1265,12 +1331,22 @@ def check_latest_release(*, use_onnx=False, opener=None):
     try:
         data = fetch_json(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest")
     except urllib.error.HTTPError as exc:
+        if exc.code in (403, 429):
+            try:
+                return _check_latest_via_web(use_onnx=use_onnx, open_fn=open_fn, user_agent=user_agent)
+            except Exception as web_exc:
+                raise ValueError(_msg(
+                    "GitHub 当前网络受限，暂时无法在线检查新版。可稍后再试，或点「从本地安装包原地更新」。",
+                    "GitHub rate-limited this network. Try again later or choose Update from local installer.",
+                )) from web_exc
         if exc.code != 404:
             raise
         # /releases/latest returns 404 when only pre-releases (e.g. alpha/beta) exist.
         try:
             releases = fetch_json(f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10")
         except urllib.error.HTTPError as list_error:
+            if list_error.code in (403, 429):
+                return _check_latest_via_web(use_onnx=use_onnx, open_fn=open_fn, user_agent=user_agent)
             if list_error.code != 404:
                 raise
             releases = []

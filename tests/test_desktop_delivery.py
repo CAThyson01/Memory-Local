@@ -780,6 +780,43 @@ class DesktopDelivery(TestCase):
                 with setup._use_ui_lang(chinese), self.assertRaisesRegex(ValueError, message):
                     setup.check_latest_release(use_onnx=False, opener=opener)
 
+        # HTTP 403/429 API rate limit falls back cleanly to non-API github.com/releases/latest.
+        class RedirectResp:
+            def __init__(self, final_url, size=0):
+                self._url = final_url
+                self.headers = {"Content-Length": str(size)} if size else {}
+
+            def geturl(self):
+                return self._url
+
+            def read(self, n=-1):
+                return b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def rate_limited_open(req, timeout=10):
+            url = req.full_url
+            if url.startswith("https://api.github.com/"):
+                raise urllib.error.HTTPError(url, 403, "rate limit exceeded", {}, None)
+            if url == f"https://github.com/{setup.GITHUB_REPO}/releases/latest":
+                return RedirectResp(f"https://github.com/{setup.GITHUB_REPO}/releases/tag/v9.8.7")
+            if url == f"https://github.com/{setup.GITHUB_REPO}/releases/download/v9.8.7/Memory-Update-9.8.7-ONNX.exe.sha256":
+                return RedirectResp(url, size=99)
+            if url == f"https://github.com/{setup.GITHUB_REPO}/releases/download/v9.8.7/Memory-Update-9.8.7-ONNX.exe":
+                return RedirectResp(url, size=52000000)
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+        web_info = setup.check_latest_release(use_onnx=True, opener=rate_limited_open)
+        self.assertTrue(web_info["has_update"])
+        self.assertEqual(web_info["latest"], "9.8.7")
+        self.assertEqual(web_info["asset"]["name"], "Memory-Update-9.8.7-ONNX.exe")
+        self.assertEqual(web_info["asset"]["size"], 52000000)
+        self.assertTrue(web_info["asset"]["sha256_url"].endswith(".sha256"))
+
     def test_ui_language_persistence_relocation_and_detached_dashboard_launch(self):
         setup.install(self.root, "", False, [])
         self.assertEqual(setup.read_ui_language(self.root), "auto")

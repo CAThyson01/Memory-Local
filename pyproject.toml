@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "personal-memory-cli"
-version = "0.5.0a19"
+version = "0.5.0a20"
 readme = "README.md"
 description = "Local-first conversation recall and project handoffs across web and coding assistants"
 license = "MIT"
