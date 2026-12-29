@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "line": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000,
+      "pattern": "^\\S(?:.*\\S)?$",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f\\u0085\\u2028-\\u202e\\u2066-\\u2069]"
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      },
+      "maxItems": 100
+    }
+  },
+  "title": "Memory checkpoint v1 — untrusted candidate changes",
+  "required": [
+    "schema",
+    "project_id",
+    "base_revision"
+  ],
+  "properties": {
+    "schema": {
+      "const": "memory.checkpoint/1"
+    },
+    "checkpoint_id": {
+      "$ref": "#/$defs/line"
+    },
+    "acked_packet_id": {
+      "$ref": "#/$defs/line"
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Vault project ID. Platform-specific filename restrictions are checked locally."
+    },
+    "base_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "objective": {
+      "$ref": "#/$defs/line"
+    },
+    "constraints": {
+      "$ref": "#/$defs/lines"
+    },
+    "observations": {
+      "$ref": "#/$defs/lines"
+    },
+    "questions": {
+      "$ref": "#/$defs/lines"
+    },
+    "next_steps": {
+      "$ref": "#/$defs/lines"
+    },
+    "proposed_decisions": {
+      "$ref": "#/$defs/lines"
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "objective"
+      ]
+    },
+    {
+      "required": [
+        "constraints"
+      ],
+      "properties": {
+        "constraints": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "observations"
+      ],
+      "properties": {
+        "observations": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "questions"
+      ],
+      "properties": {
+        "questions": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "next_steps"
+      ],
+      "properties": {
+        "next_steps": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "proposed_decisions"
+      ],
+      "properties": {
+        "proposed_decisions": {
+          "minItems": 1
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "personal-memory-cli"
+version = "0.5.0a18"
+readme = "README.md"
+description = "Local-first conversation recall and project handoffs across web and coding assistants"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3 :: Only",
+]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/CAThyson01/Memory-Local"
+Issues = "https://github.com/CAThyson01/Memory-Local/issues"
+
+[project.optional-dependencies]
+semantic = ["sentence-transformers>=3"]
+onnx = ["onnxruntime>=1.20", "tokenizers>=0.20", "numpy>=1.26"]
+
+[project.scripts]
+mem = "memory.cli:main"
+mem-coding = "memory.coding:main"
+mem-history = "memory.history:main"
+
+[tool.setuptools]
+packages = ["memory"]
+
+[tool.setuptools.package-data]
+memory = ["opencode.js"]

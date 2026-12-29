@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Memory · Local AI Memory",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "Local-first personal memory across ChatGPT, Gemini, and coding tools.",
+    "description": "Extension description"
+  },
+  "actionTitle": {
+    "message": "Memory · Manage memories & connections",
+    "description": "Toolbar button tooltip"
+  }
+}

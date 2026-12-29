@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "line": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000,
+      "pattern": "^\\S(?:.*\\S)?$",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f\\u0085\\u2028-\\u202e\\u2066-\\u2069]"
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    }
+  },
+  "title": "Memory handoff v1 — full snapshot",
+  "required": [
+    "schema",
+    "packet_id",
+    "mode",
+    "delivery_kind",
+    "coverage",
+    "trust_level",
+    "as_of",
+    "objective"
+  ],
+  "properties": {
+    "schema": {
+      "const": "memory.handoff/1"
+    },
+    "packet_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "mode": {
+      "enum": [
+        "continue",
+        "strict_blind"
+      ]
+    },
+    "delivery_kind": {
+      "const": "full"
+    },
+    "coverage": {
+      "const": "snapshot"
+    },
+    "trust_level": {
+      "const": "reference"
+    },
+    "as_of": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Vault project ID. Platform-specific filename restrictions are checked locally."
+    },
+    "base_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "objective": {
+      "$ref": "#/$defs/line"
+    },
+    "constraints": {
+      "$ref": "#/$defs/lines"
+    },
+    "observations": {
+      "$ref": "#/$defs/lines"
+    },
+    "questions": {
+      "$ref": "#/$defs/lines"
+    },
+    "next_steps": {
+      "$ref": "#/$defs/lines"
+    },
+    "proposed_decisions": {
+      "$ref": "#/$defs/lines"
+    },
+    "accepted": {
+      "$ref": "#/$defs/lines"
+    }
+  },
+  "if": {
+    "properties": {
+      "mode": {
+        "const": "continue"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "project_id",
+      "base_revision"
+    ]
+  },
+  "else": {
+    "properties": {
+      "project_id": false,
+      "base_revision": false,
+      "accepted": false,
+      "next_steps": false,
+      "proposed_decisions": false
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Memory · 本机记忆",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "在 ChatGPT、Gemini 与编程工具间使用的本机优先个人记忆。",
+    "description": "Extension description"
+  },
+  "actionTitle": {
+    "message": "Memory · 管理记忆与授权",
+    "description": "Toolbar button tooltip"
+  }
+}

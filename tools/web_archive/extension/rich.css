@@ -1,0 +1,66 @@
+.memory-rich {
+  min-width: 0;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.memory-rich :is(p, pre, blockquote, table, ol, ul) { margin: .75em 0; }
+.memory-rich :is(h1,h2,h3,h4,h5,h6) {
+  font: inherit;
+  font-weight: 650;
+  margin: 1.2em 0 .45em;
+  letter-spacing: -.015em;
+}
+.memory-rich h1 { font-size: 1.38em; }
+.memory-rich h2 { font-size: 1.2em; }
+.memory-rich h3 { font-size: 1.09em; }
+.memory-rich :is(ol,ul) { padding-inline-start: 1.55em; }
+.memory-rich li + li { margin-top: .3em; }
+.memory-rich blockquote {
+  border-inline-start: 3px solid #ccd0d6;
+  padding-inline-start: 1em;
+  color: #545b67;
+}
+.memory-rich :is(code,kbd) {
+  font: .92em/1.6 Consolas, monospace;
+  border-radius: 4px;
+  background: #edf0f4;
+  padding: .1em .3em;
+}
+.memory-rich pre {
+  background: #f5f6f8;
+  padding: 14px 16px;
+  border-radius: 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.memory-rich pre code { padding: 0; background: transparent; }
+.memory-rich .archive-lines { white-space: pre-wrap; }
+.memory-rich math[display="block"] { overflow-x: auto; }
+.memory-rich table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.memory-rich :is(th,td) {
+  text-align: start;
+  border-bottom: 1px solid #e2e5ea;
+  padding: .45em .9em;
+  min-width: 5em;
+}
+.memory-rich th { background: #f5f6f8; }
+.memory-rich .archive-media {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 10px;
+  margin: .6em 0;
+}
+.memory-rich :is(a,span).archive-media {
+  border: 1px solid #e2e5ea;
+  color: inherit;
+  padding: 8px 12px;
+  font-size: .92em;
+}
+.memory-rich > :first-child { margin-top: 0; }
+.memory-rich > :last-child { margin-bottom: 0; }
