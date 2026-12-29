@@ -1,4 +1,4 @@
-# Privacy and data flow · 隐私与数据流
+# Privacy and Data Flow
 
 [English](#english) · [简体中文](#简体中文)
 
@@ -16,7 +16,7 @@
 | Ask a question | A draft can be passed to the local app for retrieval. A supported send or a coding hook may include an excerpt, correction or enabled preference in the request to the destination AI. A folded preview can still be part of the provider's saved conversation. An authorized MCP client can ask for more text, including tool records. |
 | Enable a coding tool | User-wide capture applies across projects unless overridden. Local history may be imported automatically. Authorized sources in the same group can share relevant information across clients, including web and coding clients. A project name alone does not isolate it. |
 | Copy or export | A reviewed handoff goes to the OS clipboard. A ZIP or sync folder can contain text, revisions, preference data, attachments and deletion markers. Other clipboard or file sync software can transfer these copies off the device. |
-| Check for updates | The Windows **Check GitHub Releases** action contacts GitHub. This source distribution does not include model weights or an installer. |
+| Check for updates | The Windows **Check GitHub Releases** action contacts GitHub only when you click it. The Git repository contains source code and docs only; optional prebuilt Windows packages and `.sha256` checksums are published separately under GitHub Releases (with MIT-licensed local ONNX models included only in `Local-ONNX`). |
 
 ### Stay in control
 
@@ -39,7 +39,7 @@
 | 提问 | 草稿会在本机查找相关内容。发送时，接收问题的 AI 服务可能一并收到原文片段、更正或已授权的偏好。页面上折叠的内容仍可能被对方保存。已授权的 MCP 客户端还可以按需查阅更多原文和工具记录。 |
 | 连接编程工具 | 全局采集会覆盖没有单独设置的项目，也可能自动导入历史。同组且已授权的工具和网页默认互通。给项目取名不会自动隔离。 |
 | 复制和导出 | 核对后的交接文字会进入系统剪贴板。迁移包或同步目录可能含原文、修订记录、偏好、附件和撤销标记。剪贴板或云盘同步可能把它们带到其他设备。 |
-| 在线检查更新 | Windows 里的“在线检查 GitHub 新版”会访问 GitHub。本次开源只提供源码，不含模型和安装包。 |
+| 在线检查更新 | Windows 里的“在线检查 GitHub 新版”仅在你手动点击时访问 GitHub。代码仓库本身只包含源码与文档；可选的 Windows 预编译安装包与 `.sha256` 校验文件另行发布在 GitHub Releases（仅全量 `Local-ONNX` 包附带 MIT 协议的本地 ONNX 模型）。 |
 
 ### 如何退出或减少共享
 

@@ -12,14 +12,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -v
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: node tools/web_archive/worker.test.js
@@ -30,6 +30,9 @@ jobs:
         env:
           MEMORY_HOME: ${{ runner.temp }}/demo-memory
         run: |
+          mem --version
+          mem demo
+          mem demo --lang zh
           python "${{ github.workspace }}/tests/coding_smoke.py" mem-coding
           mem note demo --goal "Prepare newsletter" --next "Check dates"
           mem handoff demo --dest example --lang en --preview

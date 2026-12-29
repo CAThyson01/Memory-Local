@@ -1,18 +1,14 @@
 # Memory
 
-[Privacy and data flow](PRIVACY.md) · [Import conversation history from six platforms](HISTORY.md)
+[简体中文](README.zh-CN.md) · `v0.5.0a18` (Alpha) · Python 3.11+ · Local-first · [MIT License](LICENSE)
 
-[Connect any stdio MCP client, including Codex, Claude Code, Antigravity and OpenCode](CODING.md) · Python 3.11+, no model required. Run `python -m pip install .` and `mem-coding connect myclient` in a trusted workspace. Automatic mode exposes unified multi-mode MCP retrieval (`memory_search` with `auto`/`keyword`/`fuzzy`/`semantic` modes plus platform, project/container, workspace, feature, branch, model, and time filters, `memory_get` by record/conversation ID, `memory_catalog`, `memory_expand`, `memory_read`) across authorized coding workspaces and bound web archives.
+**Local-first conversation recall and project handoffs across ChatGPT, Gemini, Codex, Claude Code, Antigravity, and OpenCode.** Keep your conversation history on your own machine in SQLite, preserve platform-native context (ChatGPT Projects, Gemini Gems, coding workspaces, branches, models, thinking summaries, and tool steps), and resume work across clients with explicit permissions and opt-in sharing.
 
-[Windows setup & in-place updates for Chrome and Edge](INSTALL-WINDOWS.md) · [Earlier 0.5.0a13 assessment (Chinese)](docs/DELIVERY-0.5.0a13.zh-CN.md) · [Browser test methods](tools/web_archive/README.md#continuous-mode). You can use one personal browser profile. Bind the intended Gemini account and choose the strict email and workspace lock for ChatGPT. Review [Privacy and data flow](PRIVACY.md) and [default sharing and isolation](CODING.md#default-sharing--默认互通) before connecting sensitive projects.
-
-[Project charter (Chinese)](CHARTER.zh-CN.md) · [Architecture and validation (Chinese)](ARCHITECTURE.zh-CN.md) · [Experimental shared memory bridge](BRIDGE.md)
-
-[简体中文](README.zh-CN.md) · `0.5.0a18` · Python 3.11+ · Local storage · [MIT License](LICENSE) · Alpha
-
-Memory helps you resume work in another AI client. Keep a local conversation archive with platform-native context (such as ChatGPT Projects, Gemini Gems, and coding workspaces, branches, models, thinking summaries, and tool steps), find earlier evidence as a question arrives and follow a reference back to the original text. The [experimental bridge](BRIDGE.md) supports scoped reads, optional offline semantic search and a foreground Codex log watcher. The opt-in Chrome / Edge extension can archive supported conversations and preview evidence from the other platform separately while you type. You control when to send. The extension passes the combined text to the site editor on a supported send gesture.
+**[Download Windows Installer (Releases)](https://github.com/CAThyson01/Memory-Local/releases)** · [Privacy & Data Flow](PRIVACY.md) · [Windows Setup & Updates](INSTALL-WINDOWS.md) · [MCP & Coding Tools](CODING.md) · [Import History](HISTORY.md) · [Architecture (zh-CN)](ARCHITECTURE.zh-CN.md) · [Experimental Bridge](BRIDGE.md)
 
 ![Memory manager preview (synthetic sample data)](docs/manager-preview-en.png)
+
+> Review [Privacy and data flow](PRIVACY.md) and [default sharing and isolation](CODING.md#default-sharing-and-isolation) before connecting sensitive workspaces. Automated offline tests cannot replace testing with your own accounts.
 
 ## Try offline in one command
 
@@ -23,6 +19,13 @@ python -m memory demo
 ```
 
 Add `--lang zh` for Chinese output.
+
+## Key capabilities
+
+- **Six platforms, one local search pool**: Connect any stdio MCP client ([Codex, Claude Code, Antigravity, OpenCode](CODING.md)) alongside the opt-in Chrome / Edge extension for [ChatGPT and Gemini](INSTALL-WINDOWS.md). Supports `memory_search` (`auto`/`keyword`/`fuzzy`/`semantic`, plus platform, project/container, workspace, feature, branch, model, and time filters), `memory_get`, `memory_catalog`, `memory_expand`, and `memory_read`.
+- **Platform-native structures preserved**: Retains ChatGPT Projects, Gemini Gems, coding workspaces, Git branches, model names, `[thinking]` summaries, and collapsible `role="tool"` steps (excluded from automatic prompt injection, searchable on demand).
+- **Explicit user control**: Fresh Windows installs default to opt-in permissions. In-page recall previews let you inspect, skip once, or mark a conversation private before sending. Revoking a local message hides it from active recall and prevents reimport by ID.
+- **One-click Windows in-place updates**: Re-running a newer installer updates in place without reinstalling, preserves databases, bindings, and existing local ONNX models, and provides an in-app **Check & Install Updates** menu.
 
 For a manual handoff today, keep the goal, constraints and next steps in Markdown. The base CLI requires no model API and never sends a message on your behalf.
 
@@ -99,5 +102,6 @@ CLI data is plaintext in `~/.personal-memory`. Set `MEMORY_HOME` or use `mem --h
 Preview prints content locally without logging approval. A confirmed export records destination and fingerprints for duplicate detection. Temporary clipboard text appears in the output and terminal, but is never added to project notes. Never attach real chat logs to issues.
 
 - [Handoff schema](schemas/handoff.schema.json) and [checkpoint schema](schemas/checkpoint.schema.json)
+- [Browser test methods](tools/web_archive/README.md#continuous-mode) · [Project charter (zh-CN)](CHARTER.zh-CN.md) · [Earlier 0.5.0a13 delivery notes (zh-CN)](docs/DELIVERY-0.5.0a13.zh-CN.md)
 - [Experimental Codex adapter](tools/session_start/README.md) · off by default, client behavior unverified
 - Run `python -m unittest discover -v` and `python -m tests.disk_benchmark` from the checkout. Tests use synthetic data and require Git.

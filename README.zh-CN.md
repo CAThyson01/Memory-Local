@@ -1,18 +1,14 @@
 # Memory
 
-[隐私与数据流](PRIVACY.md) · [导入六个平台的历史对话](HISTORY.md)
+[English](README.md) · `v0.5.0a18` (Alpha) · Python 3.11+ · 本机优先 · [MIT License](LICENSE)
 
-[接入任意 stdio MCP 客户端，包括 Codex、Claude Code、Antigravity 和 OpenCode](CODING.md)。支持 Python 3.11 及以上，无需下载模型。可选[首答召回与文字会话采集](CODING.md#automatic-recall-and-optional-text-capture--自动接续)，并保留 ChatGPT 项目结构、Gemini Gem 以及各编程工具的工作区、分支、模型、思考摘要与工具记录。
+**跨 ChatGPT、Gemini、Codex、Claude Code、Antigravity 和 OpenCode 的本机优先个人记忆与项目交接工具。** 将聊天与工作依据保存在你自己电脑的 SQLite 资料库中，完整保留各平台特色结构（ChatGPT 项目、Gemini Gem、编程工作区、代码分支、模型名、思考摘要与工具步骤），按需授权跨工具检索与无感接续。
 
-当前版本 `0.5.0a18`（历史里程碑可参考 [0.5.0a13 交付检查](docs/DELIVERY-0.5.0a13.zh-CN.md)）。[此前的网页接续实验](tools/web_archive/README.md#continuous-mode)用专用登录配置验证过 ChatGPT 与 Gemini 双向首答。当前版本的本地模拟测试不能替代真实账号复验。
-
-[初版发布复盘](RELEASE-REVIEW.zh-CN.md) · [项目纲领](CHARTER.zh-CN.md) · [架构与验收记录](ARCHITECTURE.zh-CN.md) · [本地客户端接入实验](BRIDGE.md)
-
-[English](README.md) · `0.5.0a18` · Python 3.11+ · 本地存储 · [MIT License](LICENSE) · Alpha
-
-Memory 让你在换 AI 后找回过去讨论的依据。可以把聊天记录保存在本地，提问时检索相关片段，再按引用回到原文。[实验接口](BRIDGE.md)支持按来源读取、可选的离线语义检索和前台跟踪 Codex 日志。
+**[下载 Windows 安装与更新包（Releases）](https://github.com/CAThyson01/Memory-Local/releases)** · [隐私与数据流](PRIVACY.md) · [Windows 安装与原地更新](INSTALL-WINDOWS.zh-CN.md) · [MCP 与编程工具接入](CODING.md#简体中文) · [导入历史对话](HISTORY.md#简体中文) · [项目纲领](CHARTER.zh-CN.md) · [架构与验收](ARCHITECTURE.zh-CN.md)
 
 ![Memory 管理页预览（合成示例数据）](docs/manager-preview.png)
+
+> 接入涉密项目前请先阅读[隐私与数据流](PRIVACY.md)与[默认互通与隔离](CODING.md#默认互通与隔离)。本地模拟测试不能替代真实账号复验；早期里程碑记录见 [0.5.0a13 交付检查](docs/DELIVERY-0.5.0a13.zh-CN.md) 与 [初版发布复盘](RELEASE-REVIEW.zh-CN.md)。
 
 ### 一条命令离线试用
 
@@ -28,7 +24,7 @@ python -m memory demo --lang zh
 
 安装后点击扩展图标，在「个人记忆」中查看自动整理的原话、手动添加和编辑偏好。在「对话记录」中统一查看网页与同组编程工具的已存问答、搜索定位原文、补充「记录更正」、一键「复制交接」或撤销单条本地消息。在「授权设置」中一键绑定或解绑 Gemini / ChatGPT、开关四个编程工具并自动同步本机编程历史，或一键导出含 ChatGPT 兼容 JSON、Markdown 与原件的 未加密 ZIP 迁移包。新版采集会尽量保存代码块、表格、数学公式、图片和附件。旧版纯文本记录仍可阅读。需要留存本地上传的图片和文件时，可在「授权设置」开启「在本机保存上传原件」。默认关闭，单次总计最多 1 MiB，详见 [Windows 使用说明](INSTALL-WINDOWS.zh-CN.md)。界面不通过网络服务开放管理接口。手动安装请为持续许可加上 `--manage`，旧许可不会自动获得读写权限。
 
-请先用不含隐私的对话测试。新版桌面安装和新建的 `--manage` 许可都要求先绑定网站账号。ChatGPT 需要严格核验邮箱和工作区才能补录网页历史并与编程工具互通。自动授权默认跨项目分享相关文字，敏感项目请先[设置分组或关闭跨库互通](CODING.md#default-sharing--默认互通)。
+请先用不含隐私的对话测试。新版桌面安装和新建的 `--manage` 许可都要求先绑定网站账号。ChatGPT 需要严格核验邮箱和工作区才能补录网页历史并与编程工具互通。自动授权默认跨项目分享相关文字，敏感项目请先[设置分组或关闭跨库互通](CODING.md#默认互通与隔离)。
 
 1. 在 `chrome://extensions` 加载已解压的 [extension](tools/web_archive/extension) 目录，打开扩展选项，复制扩展 ID。
 2. 从可信源码目录执行以下两条命令。替换扩展 ID，并选择一个全新的本地私有目录。第二条命令注册当前 Windows 用户的 Chrome 宿主。
